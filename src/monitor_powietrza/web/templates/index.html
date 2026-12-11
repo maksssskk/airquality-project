@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Stacje pomiarowe - Monitor Powietrza{% endblock %}
+{% block content %}
+    <h1>Stacje pomiarowe</h1>
+    <div class="bento-grid">
+        {% for karta in karty_stacji %}
+            {% set ns = namespace(przekroczone=false, ma_dane=false) %}
+            {% for o in karta.odczyty %}
+                {% if o.wartosc is not none %}{% set ns.ma_dane = true %}{% endif %}
+                {% if o.przekroczona %}{% set ns.przekroczone = true %}{% endif %}
+            {% endfor %}
+
+            <a href="{{ url_for('stacja_szczegoly', stacja_id=karta.stacja.id) }}" class="karta">
+                <div class="karta-header">
+                    <div>
+                        <h2 class="karta-title">
+                            <span>{{ karta.stacja.nazwa }}</span>
+                            <span class="karta-arrow">→</span>
+                        </h2>
+                        <span class="karta-city">{{ karta.stacja.miasto }}</span>
+                    </div>
+                    {% if ns.przekroczone %}
+                        <span class="badge badge-danger">Przekroczenie</span>
+                    {% elif ns.ma_dane %}
+                        <span class="badge badge-mint">Dobra jakość</span>
+                    {% else %}
+                        <span class="badge badge-neutral">Brak danych</span>
+                    {% endif %}
+                </div>
+
+                {% if karta.odczyty %}
+                    <div class="metrics-grid">
+                        {% for odczyt in karta.odczyty %}
+                            <div class="metric-tile {% if odczyt.przekroczona %}przekroczenie{% endif %}">
+                                <div class="metric-param">{{ odczyt.parametr }}</div>
+                                {% if odczyt.wartosc is not none %}
+                                    <div class="metric-value">
+                                        {{ '%.1f'|format(odczyt.wartosc) }}<span class="metric-unit">{{ odczyt.jednostka }}</span>
+                                    </div>
+                                    <div class="metric-meta">
+                                        {{ odczyt.czas.strftime('%Y-%m-%d %H:%M') }}
+                                        {% if odczyt.przekroczona %}
+                                            <div style="margin-top: 0.35rem;">
+                                                <span class="badge badge-danger">Powyżej poziomu odniesienia</span>
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                {% else %}
+                                    <div class="metric-empty">Brak aktualnego pomiaru</div>
+                                {% endif %}
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="metric-empty">Brak stanowisk pomiarowych!</p>
+                {% endif %}
+            </a>
+        {% endfor %}
+    </div>
+{% endblock %}

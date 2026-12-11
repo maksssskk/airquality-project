@@ -29,6 +29,7 @@ ROZMIAR_STRONY = 500
 
 
 def parsuj_stacje(dane: dict) -> list[Stacja]:
+    """Konwertuje surowe dane stacji z formatu JSON w API na listę obiektów Stacja."""
     try:
         lista_stacja = dane[KLUCZ_LISTA_STACJI]
         res = []
@@ -43,6 +44,7 @@ def parsuj_stacje(dane: dict) -> list[Stacja]:
 
 
 def parsuj_stanowiska(dane: dict) -> list[Stanowisko]:
+    """Konwertuje surowe dane stanowisk z formatu JSON w API na listę obiektów Stanowisko."""
     try:
         lista_st = dane[KLUCZ_LISTA_STANOWISKA]
         res = []
@@ -57,6 +59,7 @@ def parsuj_stanowiska(dane: dict) -> list[Stanowisko]:
 
 
 def parsuj_pomiary(dane: dict, stanowisko_id: int) -> list[Pomiar]:
+    """Konwertuje surowe dane pomiarów z formatu JSON w API na listę obiektów Pomiar."""
     try:
         lista_pom = dane[KLUCZ_LISTA_POMIARY]
         res = []
@@ -72,6 +75,7 @@ def parsuj_pomiary(dane: dict, stanowisko_id: int) -> list[Pomiar]:
 
 
 def _pobierz(sciezka: str, params: dict | None = None) -> dict:
+    """Wysyła pojedyncze zapytanie GET do API i zwraca odpowiedź w formacie JSON."""
     for proba in range(ILOSC_PROB):
         try:
             req = requests.get(BAZOWY_URL + sciezka, params=params, timeout=TIMEOUT)
@@ -98,6 +102,7 @@ def _pobierz(sciezka: str, params: dict | None = None) -> dict:
 
 
 def _pobierz_wszystkie(sciezka: str, klucz_listy: str) -> dict:
+    """Pobiera wszystkie strony wyników z endpointu API i łączy je w jedną listę."""
     try:
         req = _pobierz(sciezka, params={"page": 0, "size": ROZMIAR_STRONY})
         total_pages = req["totalPages"]
@@ -126,16 +131,19 @@ def _pobierz_wszystkie(sciezka: str, klucz_listy: str) -> dict:
 
 
 def pobierz_stacje() -> list[Stacja]:
+    """Pobiera listę wszystkich stacji pomiarowych z API."""
     return parsuj_stacje(_pobierz_wszystkie("/station/findAll", KLUCZ_LISTA_STACJI))
 
 
 def pobierz_stanowiska(stacja_id: int) -> list[Stanowisko]:
+    """Pobiera listę wszystkich stanowisk z API."""
     return parsuj_stanowiska(
         _pobierz_wszystkie(f"/station/sensors/{stacja_id}", KLUCZ_LISTA_STANOWISKA)
     )
 
 
 def pobierz_pomiary(stanowisko_id: int) -> list[Pomiar]:
+    """Pobiera listę wszystkich pomiarów z API."""
     return parsuj_pomiary(
         _pobierz_wszystkie(f"/data/getData/{stanowisko_id}", KLUCZ_LISTA_POMIARY),
         stanowisko_id,

@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -5,6 +7,7 @@ from monitor_powietrza.model import Norma, Pomiar, Stacja, Stanowisko
 
 
 def pomiary_na_df(pomiary: list[Pomiar], stanowiska: list[Stanowisko]) -> pd.DataFrame:
+    """Przetwarza dane z listy na DataFrame."""
     pomiary_df = pd.DataFrame(
         {
             "stanowisko_id": [p.stanowisko_id for p in pomiary],
@@ -38,6 +41,7 @@ def pomiary_na_df(pomiary: list[Pomiar], stanowiska: list[Stanowisko]) -> pd.Dat
 
 
 def wyczysc_pomiary(df: pd.DataFrame) -> pd.DataFrame:
+    """Czyści dane w DataFrame(braki, duplikaty, wartości odstające)."""
     if df.empty:
         return df.assign(czy_odstajacy=pd.Series(dtype="bool"))
     sort_df = df.sort_values(by=["stanowisko_id", "czas"])
@@ -57,14 +61,18 @@ def wyczysc_pomiary(df: pd.DataFrame) -> pd.DataFrame:
                 jednostka=grupa["jednostka"].iloc[0],
             )
         )
-        q1, q3 = np.nanpercentile(grupa["wartosc"], [25, 75])
-        iqr = q3 - q1
-        mask = (grupa["wartosc"] < q1 - 1.5 * iqr) | (grupa["wartosc"] > q3 + 1.5 * iqr)
+        if grupa['wartosc'].notna().any():
+            q1, q3 = np.nanpercentile(grupa['wartosc'], [25, 75])
+            iqr = q3 - q1
+            mask = (grupa['wartosc'] < q1 - 1.5 * iqr) | (grupa['wartosc'] > q3 + 1.5 * iqr)
+        else:
+            mask = pd.Series(False, index=grupa.index)
         res.append(grupa.assign(czy_odstajacy=mask))
     return pd.concat(res, ignore_index=True)
 
 
 def przelicz_co_mg(df: pd.DataFrame) -> pd.DataFrame:
+    """Przelicza stężenie tlenku węgla (CO) z µg/m³ na mg/m³."""
     new_p = np.where(df["parametr"] == "CO", df["wartosc"] / 1000.0, df["wartosc"])
     new_j = np.where(df["parametr"] == "CO", "mg/m³", df["jednostka"])
     return df.assign(wartosc=new_p, jednostka=new_j)
@@ -73,10 +81,9 @@ def przelicz_co_mg(df: pd.DataFrame) -> pd.DataFrame:
 MIN_UDZIAL_DOBY = 0.75
 
 
-def srednie_dobowe(
-    df: pd.DataFrame, min_udzial: float = MIN_UDZIAL_DOBY
-) -> pd.DataFrame:
-    prog = int(24 * min_udzial)
+def srednie_dobowe(df: pd.DataFrame, min_udzial: float = MIN_UDZIAL_DOBY) -> pd.DataFrame:
+    """Oblicza średnią dobową wartość."""
+    prog = math.ceil(24 * min_udzial)
     res = (
         df.assign(data=df["czas"].dt.floor("D"))
         .groupby(["stanowisko_id", "data"], as_index=False)
@@ -88,6 +95,7 @@ def srednie_dobowe(
 
 
 def srednia_kroczaca(df: pd.DataFrame, okno: str = "24h") -> pd.DataFrame:
+    """Oblicza średnią kroczącą wartość."""
     sort = df.sort_values(["stanowisko_id", "czas"])
     m_avg = (
         sort.groupby("stanowisko_id")
@@ -98,6 +106,7 @@ def srednia_kroczaca(df: pd.DataFrame, okno: str = "24h") -> pd.DataFrame:
 
 
 def statystyki_stanowisk(df: pd.DataFrame) -> pd.DataFrame:
+    """Oblicza podstawowe statystyki(minimum, maksimum, średnia, mediana, liczba wartości)."""
     res = df.groupby(["stanowisko_id", "parametr"], as_index=False).agg(
         minimum=("wartosc", "min"),
         maksimum=("wartosc", "max"),
@@ -119,6 +128,8 @@ NORMY: dict[str, Norma] = {
 
 
 def przekroczenie_naiwne(df: pd.DataFrame, normy: dict[str, Norma]) -> pd.DataFrame:
+    """Sprawdza przekroczenia norm dla każdego pomiaru w sposób iteracyjny."""
+
     res = []
     for p, w in zip(df["parametr"], df["wartosc"]):
         if p in normy:
@@ -132,20 +143,16 @@ def przekroczenie_naiwne(df: pd.DataFrame, normy: dict[str, Norma]) -> pd.DataFr
 
 
 def przekroczenia(df: pd.DataFrame, normy: dict[str, Norma]) -> pd.DataFrame:
-    normy_df = pd.DataFrame(
-        {
-            "parametr": [n.parametr for n in normy.values()],
-            "limit": [n.limit for n in normy.values()],
-        }
-    )
-    merge = pd.merge(df, normy_df, on="parametr", how="left")
-    przekroczona = (merge["wartosc"] > merge["limit"]).fillna(False)
+    """Wektoryzowanie sprawdza, czy wartości pomiarów przekraczają zadane normy."""
+
+    limity = {p: n.limit for p, n in normy.items()}
+    przekroczona = df['wartosc'] > df['parametr'].map(limity)
     return df.assign(przekroczona=przekroczona)
 
 
-def porownaj_stacje(
-    df: pd.DataFrame, stacje: list[Stacja], parametr: str, czestotliwosc="D"
-):
+def porownaj_stacje(df: pd.DataFrame, stacje: list[Stacja], parametr: str, czestotliwosc="D"):
+    """Tworzy tabelę przestawną porównującą średnie stężenia wybranego parametru między stacjami."""
+
     d = {}
     for s in stacje:
         for st in s.stanowiska:

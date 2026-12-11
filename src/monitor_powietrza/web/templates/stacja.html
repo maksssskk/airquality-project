@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% block title %}{{ stacja.nazwa }} - Monitor Powietrza{% endblock %}
+{% block content %}
+    <a href="{{ url_for('index') }}" class="back-link">← Powrót do listy stacji</a>
+    <h1>{{ stacja.nazwa }} <span style="color: var(--text-muted); font-weight: 500; font-size: 1.35rem;">({{ stacja.miasto }})</span></h1>
+
+    <nav class="segmented-nav">
+        {% for p in parametry %}
+            <a href="{{ url_for('stacja_szczegoly', stacja_id=stacja.id, parametr=p) }}" class="{% if p == wybrany_parametr %}active{% endif %}">
+                {{ p }}
+            </a>
+        {% endfor %}
+    </nav>
+
+    {% if wybrany_parametr %}
+        <div class="chart-card">
+            <img src="{{ url_for('wykres_stacji', stacja_id=stacja.id, parametr=wybrany_parametr) }}" alt="Wykres {{ wybrany_parametr }}">
+        </div>
+    {% endif %}
+
+    {% if statystyki %}
+        <h2>Statystyki dla {{ wybrany_parametr }}</h2>
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-label">Minimum</div>
+                <div class="kpi-number">{{ '%.1f'|format(statystyki.minimum) }}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Maksimum</div>
+                <div class="kpi-number">{{ '%.1f'|format(statystyki.maksimum) }}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Średnia</div>
+                <div class="kpi-number">{{ '%.1f'|format(statystyki.srednia) }}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Mediana</div>
+                <div class="kpi-number">{{ '%.1f'|format(statystyki.mediana) }}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Liczba pomiarów</div>
+                <div class="kpi-number">{{ statystyki.liczba }}</div>
+            </div>
+        </div>
+    {% endif %}
+
+    {% if pomiary %}
+        <h2>Ostatnie pomiary</h2>
+        <div class="table-card">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Data i czas</th>
+                        <th>Wartość (µg/m³)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in pomiary %}
+                        <tr>
+                            <td>{{ p.czas.strftime("%Y-%m-%d %H:%M") }}</td>
+                            <td>
+                                {% if p.wartosc is not none %}
+                                    <strong>{{ '%.1f'|format(p.wartosc) }}</strong>
+                                {% else %}
+                                    <span style="color: var(--text-muted);">Brak danych!</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="karta">
+            <p class="metric-empty">Brak pomiarów dla wybranego parametru ({{ wybrany_parametr }})!</p>
+        </div>
+    {% endif %}
+{% endblock %}

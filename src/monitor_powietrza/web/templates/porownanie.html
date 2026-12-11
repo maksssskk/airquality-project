@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block title %}Porównanie stacji - Monitor Powietrza{% endblock %}
+{% block content %}
+    <h1>Porównanie stacji</h1>
+
+    <form method="get" action="{{ url_for('porownanie') }}" class="filter-bar">
+        <select name="parametr" class="param-select">
+            {% for p in parametry %}
+                <option value="{{ p }}" {% if p == wybrany_parametr %}selected{% endif %}>{{ p }}</option>
+            {% endfor %}
+        </select>
+
+        <div class="station-pills">
+            {% for st in stacje %}
+                <label class="pill-check">
+                    <input type="checkbox" name="stacje" value="{{ st.id }}" {% if st.id in wybrane_stacje %}checked{% endif %}>
+                    <span>{{ st.nazwa }} ({{ st.miasto }})</span>
+                </label>
+            {% endfor %}
+        </div>
+
+        <button type="submit" class="btn-primary">Porównaj</button>
+    </form>
+
+    {% if wybrany_parametr and wybrane_stacje %}
+        <div class="chart-card">
+            <img src="/wykres/porownanie/{{ wybrany_parametr }}.png?{% for sid in wybrane_stacje %}stacje={{ sid }}&{% endfor %}" alt="Porównanie {{ wybrany_parametr }}">
+        </div>
+    {% endif %}
+
+    <div class="table-card">
+        <table>
+            <thead>
+                <tr>
+                    <th>Stacja</th>
+                    <th>Wartość</th>
+                    <th>Czas</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for w in wiersze %}
+                    <tr>
+                        <td><strong>{{ w.stacja.nazwa }}</strong> <span style="color: var(--text-muted);">({{ w.stacja.miasto }})</span></td>
+                        <td>
+                            {% if w.wartosc is not none %}
+                                <strong>{{ '%.1f'|format(w.wartosc) }}</strong> <span style="color: var(--text-muted);">µg/m³</span>
+                            {% else %}
+                                <span style="color: var(--text-muted);">Brak aktualnego pomiaru!</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if w.czas is not none %}
+                                {{ w.czas.strftime("%Y-%m-%d %H:%M") }}
+                            {% else %}
+                                <span style="color: var(--text-muted);">Brak czasu pomiaru!</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if w.przekroczona %}
+                                <span class="badge badge-danger">Powyżej poziomu odniesienia</span>
+                            {% elif w.wartosc is not none %}
+                                <span class="badge badge-mint">W normie</span>
+                            {% else %}
+                                <span class="badge badge-neutral">---</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endblock %}

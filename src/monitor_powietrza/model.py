@@ -6,6 +6,7 @@ from monitor_powietrza.wyjatki import BrakDanychPomiarowych
 
 @dataclass(frozen=True)
 class Pomiar:
+    """Reprezentuje pojedynczy pomiar, pobrany z konkretnego stanowiska."""
     stanowisko_id: int
     czas: datetime
     wartosc: float | None
@@ -13,6 +14,7 @@ class Pomiar:
 
 @dataclass(frozen=True)
 class Norma:
+    """Reprezentuje normę pomiaru."""
     parametr: str
     limit: float
 
@@ -22,6 +24,7 @@ class Norma:
 
 @dataclass(frozen=True)
 class Stanowisko:
+    """Reprezentuje pojedyncze stanowisko."""
     id: int
     parametr: str
     jednostka: str
@@ -29,6 +32,7 @@ class Stanowisko:
 
 @dataclass
 class Stacja:
+    """Reprezentuje pojedynczą stację pomiarową."""
     id: int
     nazwa: str
     miasto: str

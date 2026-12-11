@@ -21,11 +21,13 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Wynik[T]:
+    """Opakowanie wyniku operacji wraz z informacją o aktualności danych."""
     dane: T
     nieaktualne: bool = False
 
 
 class Serwis:
+    """Koordynuje pobieranie danych o jakości powietrza z API GIOŚ oraz cache SQLite."""
     def __init__(
         self,
         cache: Cache,
@@ -49,6 +51,7 @@ class Serwis:
         pobierz_z_api: Callable[[], T],
         zapisz_do_cache: Callable[[T], None],
     ) -> bool:
+        """Jezeli zapis jest przestarzały, nadpisuje go nowszym."""
         ostatnio = self._cache.ostatnie_pobranie(klucz)
         czas_teraz = self._zegar()
 
@@ -73,6 +76,7 @@ class Serwis:
         od: datetime | None = None,
         do: datetime | None = None,
     ) -> Wynik[list[Pomiar]]:
+        """Odświeża i zwraca listę pomiarów dla wskazanego stanowiska z opcjonalnym filtrowaniem po czasie."""
         nieaktualne = self._odswiez_jesli_trzeba(
             f"pomiary:{stanowisko_id}",
             self._ttl_pomiary,
@@ -83,6 +87,7 @@ class Serwis:
         return Wynik(dane=dane, nieaktualne=nieaktualne)
 
     def stacje(self) -> Wynik[list[Stacja]]:
+        """Zwraca listę wszystkich stacji pomiarowych z pamięci podręcznej lub API."""
         nieaktualne = self._odswiez_jesli_trzeba(
             "stacje",
             self._ttl_stacje,
@@ -93,6 +98,7 @@ class Serwis:
         return Wynik(dane=dane, nieaktualne=nieaktualne)
 
     def stacja(self, stacja_id: int) -> Wynik[Stacja]:
+        """Zwraca obiekt wybranej stacji wraz z przypisanymi do niej stanowiskami pomiarowymi."""
         wynik_stacji = self.stacje()
         stacja = next((s for s in wynik_stacji.dane if s.id == stacja_id), None)
         if stacja is not None:
@@ -120,6 +126,7 @@ class Serwis:
         od: datetime | None = None,
         do: datetime | None = None,
     ) -> Wynik[list[Pomiar]]:
+        """Zwraca pomiary dla konkretnego stanowiska po potwierdzeniu jego przynależności do stacji."""
         wynik_stacji = self.stacja(stacja_id)
         stanowisko = next(
             (s for s in wynik_stacji.dane.stanowiska if s.id == stanowisko_id), None
@@ -147,6 +154,7 @@ class Serwis:
         od: datetime | None = None,
         do: datetime | None = None,
     ) -> Wynik[list[Pomiar]]:
+        """Zwraca posortowaną chronologicznie listę pomiarów dla wybranego parametru na danej stacji."""
         wynik_stacji = self.stacja(stacja_id)
         lista_stanowisk = wynik_stacji.dane.stanowiska_dla(parametr)
         lista_pomiary = []
