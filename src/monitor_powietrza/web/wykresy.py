@@ -2,10 +2,11 @@ from io import BytesIO
 
 import matplotlib.colors as mcolors
 import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
 from matplotlib.ticker import MaxNLocator
-import numpy as np
 
 from monitor_powietrza.model import Norma, Pomiar
 
@@ -104,7 +105,7 @@ def _rysuj_linie_z_poswiata(ax, czasy, wartosci, kolor: str, etykieta: str, zord
 def wykres_czasowy(pomiary: list[Pomiar], parametr: str, norma: Norma | None = None) -> bytes:
     """Generuje wykres liniowy PNG przedstawiający zmiany stężenia wybranego parametru w czasie."""
 
-    fig = Figure(figsize=(9.5, 3.8), dpi=170, facecolor="#FFFFFF")
+    fig = Figure(figsize=(9.5, 4.6), dpi=170, facecolor="#FFFFFF")
     ax = fig.add_subplot(1, 1, 1)
     _stylizuj_osie(ax)
 
@@ -146,7 +147,7 @@ def wykres_czasowy(pomiary: list[Pomiar], parametr: str, norma: Norma | None = N
         if pokaz_norme and norma is not None:
             ax.axhline(
                 norma.limit,
-                color="#DC2626",
+                color="#64748B", 
                 linestyle="--",
                 linewidth=1.3,
                 alpha=0.85,
@@ -165,11 +166,11 @@ def wykres_czasowy(pomiary: list[Pomiar], parametr: str, norma: Norma | None = N
 def wykres_porownawczy(serie: dict[str, list[Pomiar]], parametr: str, norma: Norma | None = None) -> bytes:
     """Generuje wykres PNG porównujący przebieg pomiarów dla wybranych stacji."""
 
-    fig = Figure(figsize=(9.5, 3.8), dpi=170, facecolor="#FFFFFF")
+    fig = Figure(figsize=(9.5, 4.6), dpi=170, facecolor="#FFFFFF")
     ax = fig.add_subplot(1, 1, 1)
     _stylizuj_osie(ax)
 
-    paleta = ["#1D4ED8", "#10B981", "#0F172A", "#0284C7", "#059669"]
+    paleta = plt.rcParams["axes.prop_cycle"].by_key()["color"]
     wszystkie_wartosci: list[float] = []
     aktywne_serie: list[tuple[str, list, list[float], str]] = []
 
@@ -201,7 +202,7 @@ def wykres_porownawczy(serie: dict[str, list[Pomiar]], parametr: str, norma: Nor
         if pokaz_norme and norma is not None:
             ax.axhline(
                 norma.limit,
-                color="#DC2626",
+                color="#64748B",
                 linestyle="--",
                 linewidth=1.3,
                 alpha=0.85,
@@ -210,8 +211,9 @@ def wykres_porownawczy(serie: dict[str, list[Pomiar]], parametr: str, norma: Nor
             )
 
         ax.legend(
-            loc="upper left",
-            ncol=min(len(aktywne_serie) + (1 if pokaz_norme else 0), 3),
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.18),
+            ncol=2,
             frameon=False,
             fontsize=9,
             labelcolor="#334155",

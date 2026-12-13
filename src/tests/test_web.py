@@ -29,9 +29,9 @@ class FakeSerwis:
         self.nieaktualne = nieaktualne
         self.blad_sieci = blad_sieci
 
-        self.stacje: dict[int, Stacja] = {}
+        self._stacje: dict[int, Stacja] = {}
         for idx, sid in enumerate(STACJE, start=1):
-            self.stacje[sid] = Stacja(
+            self._stacje[sid] = Stacja(
                 id=sid,
                 nazwa=f"Stacja Testowa {idx}",
                 miasto=f"Miasto {idx}",
@@ -40,6 +40,17 @@ class FakeSerwis:
                     Stanowisko(id=sid * 10 + 2, parametr="NO2", jednostka="µg/m³"),
                 ],
             )
+        for extra_id in range(101, 107):
+            self._stacje[extra_id] = Stacja(
+                id=extra_id,
+                nazwa=f"Stacja Dodatkowa {extra_id}",
+                miasto=f"Miasto {extra_id}",
+                stanowiska=[
+                    Stanowisko(id=extra_id * 10 + 1, parametr="PM10", jednostka="µg/m³"),
+                    Stanowisko(id=extra_id * 10 + 2, parametr="NO2", jednostka="µg/m³"),
+                ],
+            )
+
 
         self.dane_pomiarowe: list[Pomiar] = [
             Pomiar(stanowisko_id=STACJE[0] * 10 + 1, czas=datetime(2026, 12, 2, 12, 0), wartosc=40.0),
@@ -48,11 +59,11 @@ class FakeSerwis:
         ]
 
     def stacja(self, stacja_id: int) -> Wynik[Stacja]:
-        if stacja_id not in STACJE:
+        if stacja_id not in self._stacje:
             raise BrakDanychPomiarowych(f'{stacja_id} nie ma w liście stacji ({STACJE})!')
         if self.blad_sieci:
             raise BladSieci('Błąd sieci!')
-        return Wynik(dane=self.stacje[stacja_id], nieaktualne=self.nieaktualne)
+        return Wynik(dane=self._stacje[stacja_id], nieaktualne=self.nieaktualne)
 
     def pomiary(self, stacja_id: int, stanowisko_id: int) -> Wynik[list[Pomiar]]:
         if self.zepsute_stanowisko_id is not None and stanowisko_id == self.zepsute_stanowisko_id:
@@ -64,11 +75,17 @@ class FakeSerwis:
         return Wynik(dane=pomiary, nieaktualne=self.nieaktualne)
 
     def pomiary_parametru(self, stacja_id: int, parametr: str) -> Wynik[list[Pomiar]]:
-        stacja = self.stacje[stacja_id]
+        stacja = self._stacje[stacja_id]
         stanowisko = next((s for s in stacja.stanowiska if s.parametr == parametr), None)
         if stanowisko is None:
             return Wynik(dane=[], nieaktualne=self.nieaktualne)
         return self.pomiary(stacja_id, stanowisko.id)
+
+    def stacje(self) -> Wynik[list[Stacja]]:
+        if self.blad_sieci:
+            raise BladSieci("Błąd sieci!")
+        return Wynik(dane=list(self._stacje.values()), nieaktualne=self.nieaktualne)
+
 
 @pytest.fixture
 def cache(tmp_path):
@@ -79,7 +96,7 @@ def cache(tmp_path):
 @pytest.fixture
 def client():
     fs = FakeSerwis()
-    app = create_app(serwis=fs)
+    app = create_app(serwis=fs, secret_key="test-secret")
     app.config['TESTING'] = True
     return app.test_client()
 
@@ -95,7 +112,7 @@ def test_strona_glowna(cache):
     assert "PM10" in html
     assert "32.4" in html
     assert 'nieaktualne' not in html
-    assert 'Źródło danych: Główny Inspektorat Ochrony Środowiska(GIOŚ)' in html
+    assert 'Źródło danych: Główny Inspektorat Ochrony Środowiska (GIOŚ)' in html
 
 def test_index_dane(client):
     resp = client.get('/')
@@ -167,3 +184,39 @@ def test_blad_api():
     app = create_app(serwis=serwis)
     resp = app.test_client().get("/stacja/12096")
     assert resp.status_code == 503
+
+def test_dodaj_stacje(client):
+    resp = client.post("/stacje/dodaj", data={"stacje": ["105"]}, follow_redirects=True)
+    html = resp.get_data(as_text=True)
+    assert resp.status_code == 200
+    assert "Dodano wybrane stacje." in html
+    assert "Stacja Dodatkowa 105" in html
+
+    html_porownanie = client.get("/porownanie").get_data(as_text=True)
+    assert "Stacja Dodatkowa 105" in html_porownanie
+
+
+def test_limit_stacji(client):
+    resp = client.post("/stacje/dodaj", data={"stacje": ["101", "102", "103", "104", "105"]}, follow_redirects=True,)
+    html = resp.get_data(as_text=True)
+    assert resp.status_code == 200
+    assert "Przekroczono maksymalną liczbę stacji" in html
+
+    html_index = client.get("/").get_data(as_text=True)
+    assert "Stacja Dodatkowa 105" not in html_index
+
+
+def test_usun_stacje(client):
+    resp_domyslna = client.post(f"/stacje/{STACJE[0]}/usun", follow_redirects=True)
+    html_domyslna = resp_domyslna.get_data(as_text=True)
+    assert "Nie można usunąć domyślnej stacji" in html_domyslna
+    assert "Stacja Testowa 1" in html_domyslna
+
+    client.post("/stacje/dodaj", data={"stacje": ["105"]}, follow_redirects=True)
+    assert "Stacja Dodatkowa 105" in client.get("/").get_data(as_text=True)
+
+    resp_usun = client.post("/stacje/105/usun", follow_redirects=True)
+    html_po = resp_usun.get_data(as_text=True)
+    assert "Usunięto stację z listy!" in html_po
+    assert "Stacja Dodatkowa 105" not in html_po
+

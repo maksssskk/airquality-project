@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Dodaj stacje pomiarowe - Monitor Powietrza{% endblock %}
+
+{% block content %}
+    <a href="{{ url_for('index') }}" class="back-link">← Powrót do strony głównej</a>
+
+    <div class="page-header">
+        <h1>Dodaj stacje pomiarowe</h1>
+        <span class="counter-pill">Aktywne stacje: <strong>{{ liczba_aktywnych }} / {{ max_stacji }}</strong></span>
+    </div>
+
+    <form method="get" action="{{ url_for('dodaj_form') }}" class="filter-bar">
+        <input
+            type="text"
+            name="q"
+            value="{{ zapytanie }}"
+            placeholder="Wpisz miasto lub nazwę stacji (np. Kraków, Łódź)..."
+            class="search-input"
+        >
+        <button type="submit" class="btn-primary">Szukaj</button>
+        {% if zapytanie %}
+            <a href="{{ url_for('dodaj_form') }}" class="btn-secondary">Wyczyść</a>
+        {% endif %}
+    </form>
+
+    {% if stacje|length < liczba_wszystkich %}
+        <div class="info-note">
+            Pokazano {{ stacje|length }} z {{ liczba_wszystkich }} stacji. Wpisz miasto lub nazwę stacji, aby zobaczyć wszystkie pasujące wyniki.
+        </div>
+    {% endif %}
+
+
+    {% if stacje %}
+        <form method="post" action="{{ url_for('dodaj_post') }}">
+            <div class="station-select-grid">
+                {% for s in stacje %}
+                    <label class="station-option">
+                        <input type="checkbox" name="stacje" value="{{ s.id }}">
+                        <div>
+                            <span class="station-option-city">{{ s.miasto }}</span>
+                            <span class="station-option-name">{{ s.nazwa }}</span>
+                        </div>
+                    </label>
+                {% endfor %}
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn-primary">Dodaj wybrane</button>
+                <a href="{{ url_for('index') }}" class="btn-secondary">Anuluj</a>
+            </div>
+        </form>
+    {% else %}
+        <div class="table-card">
+            <p class="metric-empty">Brak dostępnych stacji pasujących do podanego zapytania.</p>
+        </div>
+    {% endif %}
+{% endblock %}

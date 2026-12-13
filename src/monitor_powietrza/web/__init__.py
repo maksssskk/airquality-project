@@ -1,23 +1,37 @@
+import os
+import secrets
 from pathlib import Path
 
-from flask import Flask, Response, render_template, request
+from flask import (
+    Flask,
+    Response,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
 from monitor_powietrza.cache import Cache
 from monitor_powietrza.model import Pomiar
 from monitor_powietrza.przetwarzanie import NORMY, pomiary_na_df, statystyki_stanowisk
 from monitor_powietrza.serwis import STACJE, Serwis
 from monitor_powietrza.web.wykresy import wykres_czasowy, wykres_porownawczy
+from monitor_powietrza.wybor_stacji import MAX_STACJI, aktywne_id, dodaj, filtruj, usun
 from monitor_powietrza.wyjatki import (
+    BladListyStacji,
     BladOdpowiedziApi,
     BladSieci,
     BrakDanychPomiarowych,
 )
 
 
-def create_app(serwis: Serwis | None = None) -> Flask:
+def create_app(serwis: Serwis | None = None, secret_key: str | None = None) -> Flask:
     """Główna funkcja tworzenia aplikacji na Flasku."""
 
     app = Flask(__name__)
+    app.secret_key = secret_key or os.environ.get("MONITOR_SECRET_KEY") or secrets.token_hex(16)
 
     if serwis is None:
         Path("dane").mkdir(exist_ok=True)
@@ -35,6 +49,19 @@ def create_app(serwis: Serwis | None = None) -> Flask:
     def blad_503(e):
         return "<h1>503 - Serwis GIOŚ jest chwilowo niedostępny</h1>", 503
 
+    def _wczytaj_dodatkowe() -> list[int]:
+        dane = session.get('dodatkowe_stacje', [])
+        if isinstance(dane, list):
+            for d in dane:
+                if not isinstance(d, int) or isinstance(d, bool):
+                    raise BladListyStacji(f'Dane({dane}) podano nieprawidłowo!')
+            return dane
+        else:
+            raise BladListyStacji(f'Dane({dane}) podano nieprawidłowo!')
+
+    def _zapisz_dodatkowe(stacje_id: list[int]) -> None:
+        session['dodatkowe_stacje'] = list(stacje_id)
+
     @app.get('/')
     def index():
         """Tworzy stronę główną aplikacji."""
@@ -42,7 +69,9 @@ def create_app(serwis: Serwis | None = None) -> Flask:
         serwis: Serwis = app.config['SERWIS']
         karty_stacji = []
         nieaktualne = False
-        for stacja_id in STACJE:
+        aktywne = aktywne_id(_wczytaj_dodatkowe())
+        set(aktywne)
+        for stacja_id in aktywne:
             odczyty = []
             try:
                 res_stacja = serwis.stacja(stacja_id)
@@ -83,7 +112,7 @@ def create_app(serwis: Serwis | None = None) -> Flask:
 
             karty_stacji.append({"stacja": stacja, "odczyty": odczyty})
 
-        return render_template('index.html', karty_stacji=karty_stacji, nieaktualne=nieaktualne)
+        return render_template('index.html', karty_stacji=karty_stacji, nieaktualne=nieaktualne, domyslne_id=set(STACJE), liczba_aktywnych=len(aktywne), max_stacji=MAX_STACJI)
     
     @app.get("/wykres/stacja/<int:stacja_id>/<parametr>.png")
     def wykres_stacji(stacja_id: int, parametr: str):
@@ -138,14 +167,17 @@ def create_app(serwis: Serwis | None = None) -> Flask:
 
         srv: Serwis = app.config["SERWIS"]
         serie: dict[str, list[Pomiar]] = {}
-        ids = [sid for sid in request.args.getlist("stacje", type=int) if sid in STACJE]
+        aktywne = aktywne_id(_wczytaj_dodatkowe())
+        aktywne_set = set(aktywne)
+        ids = [sid for sid in request.args.getlist("stacje", type=int) if sid in aktywne_set]
         if not ids:
-            ids = list(STACJE)
+            ids = list(aktywne)
         for stacja_id in ids:
             wynik_stacja = srv.stacja(stacja_id)
             try:
                 wynik_pom = srv.pomiary_parametru(stacja_id, parametr)
-                serie[wynik_stacja.dane.nazwa] = wynik_pom.dane
+                etykieta = f"{wynik_stacja.dane.miasto} — {wynik_stacja.dane.nazwa}"
+                serie[etykieta] = wynik_pom.dane
             except (BladSieci, BladOdpowiedziApi, BrakDanychPomiarowych):
                 serie[wynik_stacja.dane.nazwa] = []
         png = wykres_porownawczy(serie=serie, parametr=parametr, norma=NORMY.get(parametr))
@@ -158,14 +190,22 @@ def create_app(serwis: Serwis | None = None) -> Flask:
         srv: Serwis = app.config["SERWIS"]
         wiersze = []
         nieaktualne = False
-        wszystkie_stacje = [srv.stacja(sid).dane for sid in STACJE]
+        aktywne = aktywne_id(_wczytaj_dodatkowe())
+        aktywne_set = set(aktywne)
+        wszystkie_stacje = []
+        for sid in aktywne:
+            try:
+                wszystkie_stacje.append(srv.stacja(sid).dane)
+            except (BladSieci, BladOdpowiedziApi, BrakDanychPomiarowych):
+                continue
+
         wybrany_parametr = request.args.get('parametr')
         parametry = list(dict.fromkeys(s.parametr for st in wszystkie_stacje for s in st.stanowiska))
-        wybrane_stacje = [sid for sid in request.args.getlist("stacje", type=int) if sid in STACJE]
+        wybrane_stacje = [sid for sid in request.args.getlist("stacje", type=int) if sid in aktywne_set]
         if len(wybrane_stacje) == 0:
-            wybrane_stacje = list(STACJE)
+            wybrane_stacje = list(aktywne)
         if not wybrane_stacje:
-            wybrane_stacje = list(STACJE)
+            wybrane_stacje = list(aktywne)
         if wybrany_parametr not in parametry:
             wybrany_parametr = parametry[0] if parametry else None
         mapa_stacji = {st.id: st for st in wszystkie_stacje}
@@ -196,8 +236,56 @@ def create_app(serwis: Serwis | None = None) -> Flask:
                     "czas": None,
                     "przekroczona": False,
                 })
-        return render_template("porownanie.html", stacje=wszystkie_stacje, parametry=parametry, wybrany_parametr=wybrany_parametr, wybrane_stacje=wybrane_stacje, wiersze=wiersze, nieaktualne=nieaktualne,)
+        return render_template("porownanie.html", stacje=wszystkie_stacje, parametry=parametry, wybrany_parametr=wybrany_parametr, wybrane_stacje=wybrane_stacje, wiersze=wiersze, nieaktualne=nieaktualne)
 
+    @app.get('/stacje/dodaj')
+    def dodaj_form():
+        """Dodaje nowe stacje z listy dostępnych na stronę i do wykresów."""
+        srv: Serwis = app.config['SERWIS']
+        wynik = srv.stacje()
+        aktywne = aktywne_id(_wczytaj_dodatkowe())
+        aktywne_set = set(aktywne)
+        dostepne = [s for s in wynik.dane if s.id not in aktywne_set]
+        zapytanie = request.args.get('q', '')
+        filtr = filtruj(dostepne, zapytanie)
+
+        limit_bez_zapytania = 30
+        if zapytanie.strip():
+            pokaz = filtr
+        else:
+            pokaz = filtr[:limit_bez_zapytania]
+
+        return render_template('dodaj_stacje.html', stacje=pokaz, zapytanie=zapytanie, liczba_aktywnych=len(aktywne), max_stacji=MAX_STACJI, nieaktualne=wynik.nieaktualne, liczba_wszystkich=len(filtr))
+
+
+    @app.post('/stacje/dodaj')
+    def dodaj_post():
+        srv: Serwis = app.config['SERWIS']
+        wybrane = request.form.getlist('stacje', type=int)
+        if not wybrane:
+            flash('Nie wybrano zadnych stacji.', 'error')
+            return redirect(url_for('dodaj_form'))
+        else:
+            try:
+                dostepne_id = {s.id for s in srv.stacje().dane}
+                nowe_dodatkowe = dodaj(_wczytaj_dodatkowe(), wybrane, dostepne_id)
+                _zapisz_dodatkowe(nowe_dodatkowe)
+                flash("Dodano wybrane stacje.", "success")
+                return redirect('/')
+
+            except (BladListyStacji, BrakDanychPomiarowych, BladSieci, BladOdpowiedziApi) as e:
+                flash(str(e), 'error')
+                return redirect('/stacje/dodaj')
+
+    @app.post('/stacje/<int:stacja_id>/usun')
+    def usun_post(stacja_id):
+        try:
+            nowe_dodatkowe = usun(_wczytaj_dodatkowe(), stacja_id)
+            _zapisz_dodatkowe(nowe_dodatkowe)
+            flash('Usunięto stację z listy!', 'success')
+        except BladListyStacji as e:
+            flash(str(e), 'error')
+        return redirect('/')
     return app
         
 
