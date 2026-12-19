@@ -39,8 +39,8 @@ Gdy API nie odpowiada, aplikacja nie przestaje działać: pokazuje ostatnie zapi
 ## Uruchomienie
 
 ```bash
-git clone <adres-repozytorium>
-cd monitor-powietrza
+git clone https://github.com/maksssskk/airquality-project
+cd airquality-project
 uv sync                    # instalacja zależności
 uv run monitor-powietrza   # uruchomienie aplikacji
 ```
